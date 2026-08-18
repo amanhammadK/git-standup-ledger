@@ -17,6 +17,13 @@ export async function generateInsights(data: string): Promise<string> {
 }
 
 export async function sendWebhookReport(insights: string): Promise<boolean> {
-    console.log('Webhook dispatched with deep insights!');
+    const url = process.env.WEBHOOK_URL;
+    if (!url) throw new Error('WEBHOOK_URL is not set');
+    const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ insights, timestamp: new Date().toISOString() }),
+    });
+    if (!res.ok) throw new Error(`Webhook failed with status ${res.status}`);
     return true;
 }
