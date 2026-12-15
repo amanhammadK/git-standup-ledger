@@ -1,201 +1,196 @@
-# Weekly Report Compiler
+# git-standup-ledger
 
-[![License: Commercial](https://img.shields.io/badge/License-Commercial-red.svg)](LICENSE)
-[![Node.js 20+](https://img.shields.io/badge/Node.js-20+-green.svg)](https://nodejs.org/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.3+-blue.svg)](https://www.typescriptlang.org/)
-[![MCP Compatible](https://img.shields.io/badge/MCP-Compatible-green.svg)](https://modelcontextprotocol.io/)
-[![Temporal](https://img.shields.io/badge/Temporal-1.9+-purple.svg)](https://temporal.io/)
+Multi-repo git commit, merge, and churn compiler that generates crisp daily standups and weekly engineering changelogs directly from local git history.
 
-Enterprise-grade automated weekly report generation with multi-department data aggregation, trend analysis, anomaly detection, and webhook delivery. Powered by Temporal workflows and exposed via Model Context Protocol.
-
-## Features
-
-- **Multi-Department Metrics** — Tracks engineering, sales, support, marketing, product, and finance KPIs
-- **Trend Analysis** — Week-over-week trend detection with directional indicators and percentage changes
-- **Anomaly Detection** — Z-score based statistical anomaly detection for spikes and drops
-- **Insight Generation** — AI-powered analysis using OpenAI GPT-4 for natural language insights
-- **Report Building** — Structured Markdown reports with categorized metrics tables
-- **Webhook Delivery** — Automated report delivery via configurable webhook endpoints
-- **Temporal Workflows** — Durable workflow execution with retry policies and fault tolerance
-- **MCP Server** — Seamless integration with AI assistants and automation tools
+`git-standup-ledger` runs on Python 3.10+ using only the Python standard library and the local `git` binary. Every count, commit hash, pull request reference, module area, and file hotspot is derived strictly from `git log --numstat` output with zero LLM summarization or external network calls.
 
 ## Architecture
 
-```
-weekly-report-compiler/
-├── src/
-│   ├── core.ts            # Metric parsing, trend analysis, anomaly detection, report building
-│   ├── workflows.ts       # Temporal workflow definitions
-│   ├── activities/
-│   │   └── index.ts       # Activity implementations (fetch, generate, deliver)
-│   ├── mcpServer.ts       # MCP tool definitions and routing
-│   └── index.ts           # Express server with SSE transport
-├── tests/
-├── Dockerfile
-└── vitest.config.ts
-```
-
-### Workflow Pipeline
-
-```
-┌─────────────┐    ┌──────────────┐    ┌──────────────┐    ┌─────────────┐
-│ Fetch Data  │ →  │  Generate    │ →  │   Analyze    │ →  │   Deliver   │
-│  (HTTP)     │    │  Insights    │    │   Trends     │    │  (Webhook)  │
-│             │    │  (OpenAI)    │    │  (Anomalies) │    │             │
-└─────────────┘    └──────────────┘    └──────────────┘    └─────────────┘
+```text
++----------------------+      +-----------------------+      +-------------------------+
+| Local Git Repos      | ---> | git_client.py         | ---> | parser.py               |
+| (explicit or -r scan)|      | git log --numstat     |      | RS/US record stream,    |
++----------------------+      | iso-strict + window   |      | Conventional Commits,   |
+                              +-----------------------+      | PR IDs, rename paths    |
+                                                             +------------+------------+
+                                                                          |
+                                                                          v
++----------------------+      +-----------------------+      +-------------------------+
+| Markdown / Slack /   | <--- | formatter.py          | <--- | analyzer.py             |
+| JSON Report Output   |      | weekly, standup,      |      | active days, merges/PRs,|
++----------------------+      | hotspots, scan views  |      | area rollups, hotspots  |
+                              +-----------------------+      +-------------------------+
 ```
 
 ## Installation
 
-### Prerequisites
-
-- Node.js 20+
-- npm
-
-### Setup
+Install directly from GitHub:
 
 ```bash
-# Clone the repository
-git clone <repository-url>
-cd weekly-report-compiler
-
-# Install dependencies
-npm install
-
-# Copy environment configuration
-cp .env.example .env
-# Edit .env with your credentials
+pip install git+https://github.com/amanhammadK/git-standup-ledger.git
 ```
 
-### Docker
+Or install in editable mode for local development:
 
 ```bash
-docker build -t weekly-report-compiler .
-docker run -p 8080:8080 --env-file .env weekly-report-compiler
+git clone https://github.com/amanhammadK/git-standup-ledger.git
+cd git-standup-ledger
+pip install -e ".[dev]"
 ```
 
 ## Usage
 
-### Start the Server
+### Weekly changelog across multiple repositories
+
+Scan all repositories under `~/work` for the past 7 days filtered to one author:
 
 ```bash
-npm run dev
-# or
-npm start
+git-standup-ledger report ~/work --recursive --since 7d --author "Aman Hammad"
 ```
 
-The server starts on port `8080` by default.
+Sample Markdown output:
 
-### Health Check
+```markdown
+# Engineering Changelog (2026-12-08 to 2026-12-15)
+
+Window: `2026-12-08T12:00:00+00:00` to `2026-12-15T12:00:00+00:00` | Repositories scanned: 2 (2 active) | Author filter: `Aman Hammad`
+
+## Summary
+
+| Metric | Value |
+| --- | --- |
+| Commits | 5 |
+| Active days | 3 |
+| Merges / PRs | 1 merges / 2 PRs |
+| Line churn | +214 / -48 |
+
+**Commit types:** `feat`: 2, `fix`: 1, `refactor`: 1, `merge`: 1
+
+## Changes by Repository
+
+### billing-api (`main`)
+
+3 commits, 2 active days, 1 merges, 2 PRs, +148 / -31
+
+#### Features (1)
+- **webhooks**: verify stripe signature header before queue dispatch (`8a1c3f0`, PR #142, +96/-12)
+
+#### Fixes (1)
+- **retries**: cap exponential backoff jitter at 30 seconds (`4d90b21`, PR #145, +52/-19)
+
+#### Merges (1)
+- Merge pull request #142 from team/webhook-verify (`e10b7c4`, PR #142)
+
+## Module Area Breakdown
+
+| Area | Commits | Files | Churn |
+| --- | ---: | ---: | ---: |
+| `src/billing/webhooks` | 1 | 2 | +96 / -12 |
+| `src/billing/retries` | 1 | 2 | +52 / -19 |
+| `src/worker/jobs` | 2 | 3 | +66 / -17 |
+
+## File Hotspots
+
+| Repository | File | Touches | Churn |
+| --- | --- | ---: | ---: |
+| worker-service | `src/worker/jobs/scheduler.py` | 2 | +66 / -17 |
+| billing-api | `src/billing/webhooks/verify.py` | 1 | +84 / -10 |
+```
+
+### Daily standup formatted for Slack
 
 ```bash
-curl http://localhost:8080/health
+git-standup-ledger standup ~/work/billing-api ~/work/worker-service --since 2d --format slack
 ```
 
-### MCP Integration
+Sample Slack `mrkdwn` output:
 
-Connect via SSE:
+```text
+*Daily Standup* (2026-12-13 to 2026-12-15)
+_3 commits | 2 active days | 0 merges / 1 PRs | +118 / -36_
 
-- **SSE Endpoint:** `http://localhost:8080/sse`
-- **Message Endpoint:** `http://localhost:8080/message`
+*2026-12-15* (2 commits)
+- *billing-api*: `[fix(retries)]` cap exponential backoff jitter at 30 seconds (`4d90b21`, PR #145, +52/-19)
+- *worker-service*: `[refactor(jobs)]` isolate lease renewal timer (`91fa0c2`, +40/-11)
 
-## API
-
-### MCP Tools
-
-#### `process`
-
-Compiles a weekly report from data sources, generates insights, and delivers via webhook.
-
-**Parameters:**
-
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `input` | string | Yes | JSON string with metrics data and report configuration |
-
-**Input Format:**
-
-```json
-{
-  "reportTitle": "Q4 Engineering Report",
-  "data": {
-    "engineering": {
-      "commits": [120, 135, 142],
-      "prs": [45, 52, 48],
-      "deploys": [12, 15, 18]
-    },
-    "sales": {
-      "revenue": [45000, 52000, 48000],
-      "deals": [12, 15, 14]
-    }
-  }
-}
+*2026-12-14* (1 commits)
+- *worker-service*: `[feat(jobs)]` expose dead-letter count in health check (`2c7e8a1`, +26/-6)
 ```
 
-**Response:**
-
-```json
-{
-  "status": "completed",
-  "reportTitle": "Q4 Engineering Report",
-  "report": "# Q4 Engineering Report\n...",
-  "trends": {
-    "commits": { "direction": "up", "change": 12.5, "current": 142, "previous": 126 }
-  },
-  "anomalies": [
-    { "metric": "deploys", "value": 18, "expected": 12.5, "deviation": 2.3, "type": "spike" }
-  ],
-  "insights": [
-    "commits increased by 12.5% week-over-week",
-    "Engineering performance is strong (80% of metrics trending positive)"
-  ],
-  "metricsSummary": [...]
-}
-```
-
-## Metric Categories
-
-| Category | Metrics |
-|----------|---------|
-| Engineering | commits, PRs, reviews, deploys, incidents, bugs, features, code coverage, build time, test pass rate |
-| Sales | deals, revenue, pipeline, leads, conversions, avg deal size, win rate, quota attainment |
-| Support | tickets resolved, avg response time, CSAT, NPS, escalations, backlog, first contact resolution |
-| Marketing | impressions, clicks, CTR, leads, MQLs, SQLs, CAC, organic traffic, social engagement |
-| Product | active users, sessions, retention, churn, feature adoption, page views, bounce rate |
-| Finance | revenue, costs, profit, margin, burn rate, runway, ARR, MRR, LTV, ARPU |
-
-## Anomaly Detection
-
-Uses Z-score statistical analysis:
-
-- **Z-score > 2** → Detected as anomaly
-- **Spike** — Value significantly above mean
-- **Drop** — Value significantly below mean
-
-## Trend Analysis
-
-| Direction | Threshold |
-|-----------|-----------|
-| Up | > 5% change |
-| Down | < -5% change |
-| Stable | -5% to +5% change |
-
-## Environment Variables
-
-| Variable | Required | Default | Description |
-|----------|----------|---------|-------------|
-| `PORT` | No | `8080` | Server port |
-| `NODE_ENV` | No | `development` | Environment mode |
-| `OPENAI_API_KEY` | Yes | — | OpenAI API key for insight generation |
-| `WEBHOOK_URL` | Yes | — | Webhook endpoint for report delivery |
-| `LOG_LEVEL` | No | `info` | Logging level |
-
-## Testing
+### JSON export and file hotspot audit
 
 ```bash
-npm test
+# Machine-readable weekly ledger written to disk
+git-standup-ledger report ~/work -r --since this-week --format json -o weekly-ledger.json
+
+# Inspect top 15 most-churned files over the last two weeks
+git-standup-ledger hotspots ~/work -r --since 2w --top-hotspots 15
+
+# Verify which repositories will be scanned before running a report
+git-standup-ledger scan ~/work --recursive
+```
+
+## Subcommands and Options
+
+### Subcommands
+
+| Subcommand | Default `--since` | Purpose |
+| --- | --- | --- |
+| `report` | `7d` | Weekly/windowed changelog grouped by repository, Conventional Commit type, module area, and file hotspots |
+| `standup` | `2d` | Day-by-day standup view sorted newest day first across all scanned repositories |
+| `hotspots` | `14d` | Ranked table (or JSON) of highest-touch and highest-churn files across repositories |
+| `scan` | n/a | Lists discovered local git repositories with branch and short HEAD SHA |
+
+Running `git-standup-ledger` with flags and no subcommand (for example `git-standup-ledger --since 7d --author "Ada"`) defaults to `report`.
+
+### Flags
+
+| Flag | Applies To | Description |
+| --- | --- | --- |
+| `paths` | all | One or more repository paths or parent directories (defaults to `.`) |
+| `-r`, `--recursive` | all | Recursively locate git repositories under each directory |
+| `--max-depth N` | all | Maximum directory traversal depth for `--recursive` (default: `3`) |
+| `--since SPEC` | `report`, `standup`, `hotspots` | Start of window: `24h`, `7d`, `2w`, `1m`, `today`, `yesterday`, `this-week`, `last-week`, or ISO date/timestamp |
+| `--until SPEC` | `report`, `standup`, `hotspots` | End of window (defaults to current time, or Sunday 23:59:59 when `--since last-week`) |
+| `--author PATTERN` | `report`, `standup`, `hotspots` | Filter commits by git author name/email pattern (repeatable) |
+| `--no-merges` | `report`, `standup`, `hotspots` | Exclude merge commits from log collection |
+| `--all-branches` | `report`, `standup`, `hotspots` | Inspect all local refs (`--all`) instead of only current `HEAD` |
+| `--branch REF` | `report`, `standup`, `hotspots` | Inspect a specific branch or revision |
+| `--area-depth N` | `report`, `standup`, `hotspots` | Directory depth used for module area grouping (default: `2`) |
+| `--top-hotspots N` | `report`, `standup`, `hotspots` | Maximum number of hotspot entries to include (default: `10`) |
+| `-f`, `--format FMT` | all | Output format: `markdown` (default), `slack`, or `json` |
+| `-o`, `--output PATH` | all | Write output to a UTF-8 file instead of stdout |
+| `--include-empty-repos` | `report` | Retain scanned repositories with zero matching commits in the output |
+
+### Exit Codes
+
+- `0`: Completed successfully.
+- `1`: Git execution error, missing path, or non-repository target.
+- `2`: Invalid CLI arguments or malformed date/time window specification.
+
+## Python API
+
+```python
+from git_standup_ledger import compile_ledger, render_report
+
+ledger = compile_ledger(
+    ["./service-a", "./service-b"],
+    since="7d",
+    authors=["Aman Hammad"],
+)
+print(render_report(ledger, fmt="markdown", mode="weekly"))
+```
+
+## Development
+
+Run formatting, linting, and the test suite locally:
+
+```bash
+ruff format --check src tests
+ruff check src tests
+pytest -q
 ```
 
 ## License
 
-MIT License. See [LICENSE](LICENSE) for details.
+MIT License. See [LICENSE](LICENSE).
